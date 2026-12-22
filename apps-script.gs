@@ -104,12 +104,80 @@ function doPost(e) {
       }));
     });
 
+    try { avisarPorEmail_(f, pets); } catch (err) { console.error(err); }
+
     return ContentService.createTextOutput("ok");
   } catch (err) {
     return ContentService.createTextOutput("erro: " + err);
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ---------- AVISO POR E-MAIL ----------
+   Manda um e-mail para você a cada ficha nova.
+   Para mandar para outro e-mail, troque "" pelo endereço, ex.: "meuemail@gmail.com". */
+const EMAIL_AVISO = "";
+
+function br_(d) {               // "2026-12-27" -> "27/12"
+  const m = String(d || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}` : (d || "?");
+}
+function esc_(s) {
+  return String(s || "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+}
+
+function avisarPorEmail_(f, pets) {
+  const para = EMAIL_AVISO || Session.getEffectiveUser().getEmail();
+  const nomesPets = pets.map(p => p.nome).filter(Boolean).join(", ") || "pet";
+  const periodo = `${br_(f.data_inicio)} a ${br_(f.data_fim)}`;
+  const zap = String(f.tutor_whatsapp || "").replace(/\D/g, "");
+  const linkZap = zap ? `https://wa.me/55${zap.replace(/^55/, "")}` : "";
+  const planilha = SpreadsheetApp.getActiveSpreadsheet().getUrl();
+
+  const listaPets = pets.map(p => {
+    const extra = [p.especie, p.raca, p.idade].filter(Boolean).join(" · ");
+    const alerta = [p.remedios && "toma remédio", p.reacoes && "atenção ao comportamento"]
+      .filter(Boolean).join(", ");
+    const fotos = (p.fotos || []).length;
+    return `<li><b>${esc_(p.nome)}</b>${extra ? " — " + esc_(extra) : ""}` +
+           `${alerta ? `<br><span style="color:#A95752">⚠ ${esc_(alerta)}</span>` : ""}` +
+           `${fotos ? `<br>${fotos} foto(s) na pasta do Drive` : ""}</li>`;
+  }).join("");
+
+  const html = `
+  <div style="font-family:Arial,sans-serif;background:#F7EBDD;padding:20px;color:#161214">
+    <div style="max-width:520px;margin:auto;background:#fff;border:3px solid #161214">
+      <div style="background:#A95752;color:#fff;padding:10px 16px;font-family:monospace;letter-spacing:1px">nova_ficha.exe</div>
+      <div style="padding:18px 20px;line-height:1.5">
+        <h2 style="margin:0 0 6px;color:#A95752">🐾 Ficha nova: ${esc_(f.tutor_nome)}</h2>
+        <p style="margin:0 0 12px"><b>${periodo}</b> · ${esc_(f.visitas_por_dia || "1")} visita(s) por dia<br>
+        ${esc_(f.bairro)}${f.bairro ? ", " : ""}${esc_(f.cidade)}</p>
+        <ul style="padding-left:18px;margin:0 0 14px">${listaPets}</ul>
+        <p style="margin:0 0 6px">WhatsApp: ${esc_(f.tutor_whatsapp)}</p>
+        <p style="margin:16px 0 0">
+          ${linkZap ? `<a href="${linkZap}" style="background:#788064;color:#fff;padding:9px 14px;border-radius:20px;text-decoration:none;margin-right:6px">Chamar no WhatsApp</a>` : ""}
+          <a href="${planilha}" style="background:#161214;color:#fff;padding:9px 14px;border-radius:20px;text-decoration:none">Abrir planilha</a>
+        </p>
+      </div>
+    </div>
+  </div>`;
+
+  MailApp.sendEmail({
+    to: para,
+    subject: `🐾 Nova ficha: ${f.tutor_nome || "cliente"} (${nomesPets}) · ${periodo}`,
+    htmlBody: html,
+    name: "Cozy Sitter · Fichas"
+  });
+}
+
+/* Rode uma vez para testar o aviso (e autorizar o envio de e-mail). */
+function testarAviso() {
+  avisarPorEmail_(
+    { tutor_nome: "Teste", tutor_whatsapp: "(91) 90000-0000", data_inicio: "2026-12-27",
+      data_fim: "2026-12-29", visitas_por_dia: "2", bairro: "Marco", cidade: "Belém" },
+    [{ nome: "Mel", especie: "Gato", idade: "3 anos", remedios: "x", fotos: [] }]
+  );
 }
 
 /* Opcional: rode esta função uma vez (botão ▶ Executar) para criar as abas
